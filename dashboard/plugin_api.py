@@ -64,6 +64,9 @@ def pairing_state(folder: Path, is_listening=listening) -> dict:
         return {"state": "not-started", "error": "The bridge starts with the Hermes gateway. Restart the gateway after "
                 "enabling this plugin."}
     result = {"state": status.get("state", "starting"), "error": status.get("error", ""), "log": str(folder / "bridge.log")}
+    if isinstance(status.get("hermes"), dict):
+        # Which extras this Hermes's Runs API streams (reasoning, usage meters); see the README.
+        result["hermes"] = {key: value for key, value in status["hermes"].items() if isinstance(value, bool)}
     if result["state"] != "running":
         return result
     pairing = read_json(folder / "pairing.json")

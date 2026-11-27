@@ -150,6 +150,31 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(api.authorized(request))
 
 
+class FeatureTests(unittest.TestCase):
+    """The plugin reads what Hermes's Runs API streams from its code, not its version."""
+
+    PLAIN = (
+        "async def _execute_run(self, run):\n"
+        "    await observe_api_turn(run.admission, stream_delta_callback=_text_cb)\n")
+
+    def test_runs_features_are_detected_from_the_executor(self):
+        self.assertEqual(supervisor.runs_features_from_source(self.PLAIN), {"reasoning": False, "usageMeters": False})
+        wired = self.PLAIN.replace("_text_cb)", "_text_cb, reasoning_callback=_reasoning_cb)")
+        self.assertTrue(supervisor.runs_features_from_source(wired)["reasoning"])
+        # A reasoning callback elsewhere in the module doesn't count; the patch's metrics do.
+        elsewhere = self.PLAIN + "def other(reasoning_callback=None):\n    clanker_metrics = 1\n"
+        self.assertEqual(supervisor.runs_features_from_source(elsewhere), {"reasoning": False, "usageMeters": True})
+
+    def test_unrecognised_layouts_are_unknown(self):
+        self.assertEqual(supervisor.runs_features_from_source("def something_else():\n    pass\n"), {})
+        self.assertEqual(supervisor.runs_features_from_source("not python ("), {})
+
+    def test_the_settings_page_gets_only_the_flags(self):
+        folder = Path(tempfile.mkdtemp())
+        supervisor.write_json(folder / "status.json", {"state": "failed", "hermes": {"reasoning": False, "usageMeters": True, "x": "y"}})
+        self.assertEqual(api.pairing_state(folder)["hermes"], {"reasoning": False, "usageMeters": True})
+
+
 class RegisterTests(unittest.TestCase):
     def test_the_gateway_is_recognised_before_it_marks_itself(self):
         previous = os.environ.pop("_HERMES_GATEWAY", None)
@@ -203,6 +228,7 @@ class EndToEndTests(unittest.TestCase):
     def test_runs_the_bridge_pairs_and_stops_with_the_supervisor(self):
         sup = self.run_supervisor()
         until(lambda: self.status().get("state") == "running")
+        self.assertIsInstance(self.status().get("hermes"), dict)
         pairing = until(lambda: api.pairing_state(self.dir) if api.pairing_state(self.dir).get("token") else None)
         token = supervisor.load_connection(self.dir)["bridgeToken"]
         self.assertEqual(pairing["token"], token)

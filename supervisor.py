@@ -180,6 +180,44 @@ def hermes_api_server() -> Optional[Upstream]:
     return Upstream(f"http://{connect}:{port}", key)
 
 
+RUNS_MODULE = "gateway.platforms.api_server_runs"
+
+
+def runs_features_from_source(source: str) -> dict:
+    """What a Hermes Runs implementation streams besides the reply, judged from its own code rather
+    than its version: ``reasoning`` when its run executor wires a reasoning callback (natively, or
+    through Clanker's compatibility fix), ``usageMeters`` when it publishes the status-bar usage
+    projection (context, speed, cache). Empty when the layout isn't recognised."""
+    import ast
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return {}
+    node = next((item for item in tree.body if isinstance(item, (ast.AsyncFunctionDef, ast.FunctionDef))
+                 and item.name == "_execute_run"), None)
+    if node is None:
+        return {}
+    executor = ast.get_source_segment(source, node) or ""
+    return {"reasoning": "reasoning_callback" in executor,
+            "usageMeters": "clanker_metrics" in source or "usage_stats(" in source}
+
+
+def runs_features() -> dict:
+    """``runs_features_from_source`` for this gateway's own Runs module. It reads the file without
+    importing or changing anything; any failure just leaves the features unknown."""
+    try:
+        import importlib.util
+
+        spec = importlib.util.find_spec(RUNS_MODULE)
+        if spec is None or not spec.origin:
+            return {}
+        return runs_features_from_source(Path(spec.origin).read_text(encoding="utf-8"))
+    except Exception:
+        log.debug("Could not inspect Hermes's Runs module", exc_info=True)
+        return {}
+
+
 def node_major(path: str) -> Optional[int]:
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW).stdout
@@ -273,6 +311,7 @@ class Supervisor:
         *,
         restart_delay: float = RESTART_DELAY,
         wait_delay: float = WAIT_DELAY,
+        features: Callable[[], dict] = runs_features,
     ) -> None:
         self.data_dir = data_dir
         self.settings = settings
@@ -280,6 +319,7 @@ class Supervisor:
         self._hermes_home = hermes_home
         self._restart_delay = restart_delay
         self._wait_delay = wait_delay
+        self._features = features
         self._lock = ProcessLock(data_dir / "supervisor.lock")
         self._stopping = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -386,7 +426,8 @@ class Supervisor:
         while process.poll() is None:
             if not running and port_in_use(host, port):
                 running = True
-                self._status("running", port=port, pid=process.pid)
+                # The settings page says what this Hermes can't show on the phone (see README).
+                self._status("running", port=port, pid=process.pid, hermes=self._features())
                 log.info("Clanker bridge running on port %s", port)
             try:
                 process.wait(timeout=0.5)

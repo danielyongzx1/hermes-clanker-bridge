@@ -6,6 +6,7 @@ import { rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createBridge } from './server.mjs';
 import { pairingDetails, writePairingPage } from './pairing.mjs';
+import { restrictToOwner } from './persistence.mjs';
 
 const config = JSON.parse(process.env.CLANKER_BRIDGE_CONFIG ?? '{}');
 const token = process.env.BRIDGE_TOKEN;
@@ -45,6 +46,8 @@ async function publish() {
     try { await rename(`${file}.tmp`, file); break; }
     catch (error) { if (attempt >= 19 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; await new Promise((resolve) => setTimeout(resolve, 50)); }
   }
+  // It holds the bridge token; mode 0600 means nothing on Windows.
+  await restrictToOwner(file);
   await writePairingPage(path.join(config.dataDir, 'pairing.html'), pairing);
   published = body;
 }

@@ -30,6 +30,14 @@ const NOTES = {
   stopped: 'The bridge isn’t running.'
 }
 
+// What this Hermes's Runs API doesn't stream to the phone, as the gateway's plugin detected it.
+// Unknown (an unrecognised Hermes layout) says nothing rather than guessing.
+function missingExtras(hermes) {
+  const missing = [hermes?.reasoning === false && 'the model’s reasoning', hermes?.usageMeters === false && 'usage meters (context, speed, cache)'].filter(Boolean)
+  if (!missing.length) return ''
+  return `This Hermes version doesn’t stream ${missing.join(' or ')} to the phone. Replies, tools and approvals work as usual; the plugin’s README explains the optional fix.`
+}
+
 function Field({ title, text, children }) {
   return jsxs('div', {
     children: [
@@ -135,6 +143,7 @@ function PairingPage({ ctx }) {
       ]
     }),
     jsx('p', { style: muted, children: 'Keep this code private: like the token, it gives access to this Hermes agent.' }),
+    missingExtras(data.hermes) ? jsx('p', { style: muted, children: missingExtras(data.hermes) }) : null,
     data.file ? jsx('p', { style: { ...muted, wordBreak: 'break-all' }, children: `Also saved as ${data.file}` }) : null
   ])
 }

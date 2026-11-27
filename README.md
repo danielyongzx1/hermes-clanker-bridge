@@ -63,6 +63,29 @@ If you already run `tools/remote-bridge` from a Clanker checkout, the plugin can
 
 The plugin reads the old token from that folder's `.env`, and keeps using its state and workspace folders where they are, so don't delete them. Until the old bridge stops, the plugin waits for its port rather than taking it.
 
+## Hermes versions
+
+The bridge needs Hermes's API server with its Runs API (run status, streamed run events and stop) and its session API. It works with Hermes Agent 0.22.5 and later, and this version was checked against 0.23.4 (2026.9.24), the current stable release.
+
+It doesn't check Hermes's version, so a Hermes update doesn't need a plugin update. When it connects, it reads what Hermes's `/v1/capabilities` reports and refuses only if a required feature is missing. Optional parts (the full model catalogue, effort levels, approval choices) are used when Hermes offers them. Events it doesn't know are ignored. After updating Hermes, restart the gateway as usual; the plugin restarts with it.
+
+### Streamed reasoning and usage meters
+
+Up to at least 0.23.4, Hermes's Runs API doesn't stream the model's reasoning or report its context, speed and cache meters, though Hermes has them internally. Replies, tools, approvals and questions work without them. The settings page says when this Hermes is missing them; the plugin checks Hermes's code for this, not its version.
+
+Two small fixes in Clanker's [`tools/remote-bridge/compat`](https://github.com/danielyongzx1/Clanker/tree/main/tools/remote-bridge/compat) add them. Each one only forwards what Hermes already produces, keeps a backup, refuses Hermes code it doesn't recognise, and does nothing on a Hermes that does this itself. With the gateway idle, from a folder holding the two scripts:
+
+```powershell
+$runs = "$env:LOCALAPPDATA\hermes\hermes-agent\gateway\platforms\api_server_runs.py"
+python hermes_runs_reasoning.py $runs --check   # review the change
+python hermes_runs_reasoning.py $runs --apply
+python hermes_runs_metrics.py $runs --check
+python hermes_runs_metrics.py $runs --apply
+hermes gateway restart
+```
+
+On macOS or Linux the file is usually `~/.hermes/hermes-agent/gateway/platforms/api_server_runs.py`. `hermes update` sets local changes like these aside and tries to put them back afterwards. If the settings page then still says reasoning or meters are missing, run the fixes again; they refuse to apply to Hermes code they don't recognise. To undo a fix, restore the backup it printed and restart the gateway.
+
 ## Files
 
 The plugin keeps its files in `plugin-data/agent-plugin-hermes-clanker-bridge-<id>` in your Hermes home:
